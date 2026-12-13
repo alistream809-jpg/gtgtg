@@ -1,0 +1,65 @@
+name: Build MindCraft AI
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.1.1'
+
+      - name: Build Forge mod
+        run: |
+          if [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            chmod +x gradlew && ./gradlew build --no-daemon --stacktrace
+          else
+            gradle build --no-daemon --stacktrace
+          fi
+
+      - name: Validate JAR contents
+        run: |
+          JAR=$(ls build/libs/*.jar | grep -v -- '-sources' | head -n1)
+          echo "JAR: $JAR"
+          LIST=$(unzip -l "$JAR")
+          for f in \
+            META-INF/mods.toml \
+            com/mindcraft/ai/AiNpcEntity.class \
+            com/mindcraft/ai/NpcMenu.class \
+            com/mindcraft/ai/Skins.class \
+            com/mindcraft/ai/TaczCompat.class \
+            assets/mindcraftai/textures/item/ai_creation_wand.png \
+            assets/mindcraftai/textures/entity/skins/suit_glasses.png \
+            assets/mindcraftai/textures/entity/skins/mafia_yakuza.png \
+            assets/mindcraftai/textures/entity/skins/mafia_fancy.png \
+            assets/mindcraftai/textures/entity/skins/police.png; do
+            echo "$LIST" | grep -q "$f" || { echo "MISSING in jar: $f"; exit 1; }
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mindcraftai-forge-1.20.1
+          path: build/libs/*.jar
+          if-no-files-found: error
+
+      - name: Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/libs/*.jar
